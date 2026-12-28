@@ -121,6 +121,12 @@ void ReadDataInSPIFFS()
 void setup()
 {
     Serial.begin(115200);
+
+    if (esp_task_wdt_init(30, true) != ESP_OK) {
+        logAndSend("Не удалось инициализировать Task WDT");
+    }
+    esp_task_wdt_add(nullptr);
+
     logAndSend("Запуск системы...");
     pixels.begin();
     pixels.setBrightness(50);
@@ -171,9 +177,6 @@ void setup()
     logAndSend("Датчик температуры инициализирован");
     logAndSend("Настройка завершена");
     logAndSend("Система готова к работе");
-
-    esp_task_wdt_init(30, true);
-    esp_task_wdt_add(nullptr);
 }
 
 void loop()
