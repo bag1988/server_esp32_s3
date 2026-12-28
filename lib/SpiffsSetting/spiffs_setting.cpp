@@ -50,6 +50,7 @@ void loadClientsFromFile(std::vector<DeviceData>& devices)
             if (!doc.is<JsonArray>())
             {
               logAndSend("Devices blob is not a JSON array");
+              preferences.remove("devices_blob");
             }
             else
             {
@@ -77,10 +78,11 @@ void loadClientsFromFile(std::vector<DeviceData>& devices)
                 {
                   device.targetTemperature = deviceObj["target_temp"].as<float>();
                 }
-                else
-                {
-                  device.targetTemperature = 0.0f;
-                }
+          else
+          {
+            logAndSend("deserializeJson() failed: " + String(error.c_str()));
+            preferences.remove("gpio_blob");
+          }
 
                 device.enabled = deviceObj["enabled"].is<bool>() ? deviceObj["enabled"].as<bool>() : false;
 
@@ -123,15 +125,17 @@ void loadClientsFromFile(std::vector<DeviceData>& devices)
         logAndSend("Failed to allocate memory for blob data");
       }
     }
-    else
-    {
-      logAndSend("No devices data found in Preferences");
-    }
+        else
+        {
+          logAndSend("Failed to read complete blob data");
+          preferences.remove("devices_blob");
+        }
 
     preferences.end();
   }
   else
   {
+    devices.clear();
     logAndSend("Failed to open 'devices' namespace");
   }
 }
@@ -180,7 +184,8 @@ void saveClientsToFile(const std::vector<DeviceData>& devices)
         }
         else
         {
-          logAndSend("Failed to save devices blob to Preferences");
+          logAndSend("Failed to read complete blob data");
+          preferences.remove("gpio_blob");
         }
 
         delete[] buffer;
@@ -300,6 +305,8 @@ void loadGpioFromFile(std::vector<GpioPin>& gpioPins)
 
   if (preferences.begin("gpio", true))
   {
+    gpioPins.clear();
+
     size_t blobSize = preferences.getBytesLength("gpio_blob");
 
     if (blobSize > 0)
@@ -320,11 +327,10 @@ void loadGpioFromFile(std::vector<GpioPin>& gpioPins)
             if (!doc.is<JsonArray>())
             {
               logAndSend("GPIO blob is not a JSON array");
+              preferences.remove("gpio_blob");
             }
             else
             {
-              gpioPins.clear();
-
               JsonArray gpioArray = doc.as<JsonArray>();
 
               for (JsonObject gpioObj : gpioArray)
