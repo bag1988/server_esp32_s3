@@ -4,10 +4,16 @@
 #include <algorithm>
 #include <spiffs_setting.h>
 
+#ifndef PROVISIONING_KEY
+#error "PROVISIONING_KEY is not defined. Set it in platformio.ini."
+#endif
+static_assert(sizeof(PROVISIONING_KEY) > 1, "PROVISIONING_KEY must not be empty");
+
 // Глобальные переменные
 BLEScan *pBLEScan = nullptr;
 bool scanningActive = false;
 volatile bool scanRequested = false;
+bool provisioningUnlocked = false;
 BLEServer *pServer = nullptr;
 QueueHandle_t bleDataQueue = nullptr; // Очередь для передачи данных BLE
 //  Класс для обработки результатов сканирования
@@ -65,10 +71,30 @@ class SetServerSettingCallbacks : public BLECharacteristicCallbacks
             return;
         }
 
+        if (pCharacteristic->getUUID().toString() == PROVISIONING_KEY_UUID)
+        {
+            if (value == PROVISIONING_KEY)
+            {
+                provisioningUnlocked = true;
+                logAndSend("Provisioning unlocked");
+            }
+            else
+            {
+                logAndSend("Invalid provisioning key");
+            }
+            return;
+        }
+
+        if (!provisioningUnlocked)
+        {
+            logAndSend("Provisioning locked: write provisioning key first");
+            return;
+        }
+
         if (pCharacteristic->getUUID().toString() == SSID_CHARACTERISTIC_UUID)
         {
             wifiCredentials.ssid = value;
-            logAndSend("SSID received: " + String(wifiCredentials.ssid.c_str()));
+            logAndSend("SSID received");
         }
         else if (pCharacteristic->getUUID().toString() == PASSWORD_CHARACTERISTIC_UUID)
         {
@@ -111,9 +137,15 @@ void setupXiaomiScanner()
         PASSWORD_CHARACTERISTIC_UUID,
         BLECharacteristic::PROPERTY_WRITE);
     pPasswordCharacteristic->setValue("PASSWORD");
+    // Provisioning key Characteristic
+    BLECharacteristic *pProvisioningKeyCharacteristic = pService->createCharacteristic(
+        PROVISIONING_KEY_UUID,
+        BLECharacteristic::PROPERTY_WRITE);
+    pProvisioningKeyCharacteristic->setValue("KEY");
 
     pSSIDCharacteristic->setCallbacks(new SetServerSettingCallbacks());
     pPasswordCharacteristic->setCallbacks(new SetServerSettingCallbacks());
+    pProvisioningKeyCharacteristic->setCallbacks(new SetServerSettingCallbacks());
 
     pService->start();
     BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();

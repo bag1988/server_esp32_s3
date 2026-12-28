@@ -18,6 +18,7 @@
 #define WIFI_SERVICE_UUID "e1de7d6e-3104-4065-a187-2de5e5727b26"            // New WiFi Service UUID
 #define SSID_CHARACTERISTIC_UUID "93d971b2-4bb8-45d0-9ab3-74d7f881d828"     // New SSID and password Characteristic UUID
 #define PASSWORD_CHARACTERISTIC_UUID "c5481513-22cb-4aae-9fe3-e9db5d06bf6f" // New Password Characteristic UUID
+#define PROVISIONING_KEY_UUID "7f3e9a2b-4c5d-6e7f-8a9b-0c1d2e3f4a5b"       // Provisioning key UUID
 
 // Структура для передачи данных через очередь
 struct BLEDeviceData {
