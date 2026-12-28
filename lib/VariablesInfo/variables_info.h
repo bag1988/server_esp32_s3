@@ -51,30 +51,34 @@ struct DeviceData
     // Конструктор по умолчанию
     DeviceData() : name(""),
                    macAddress(""),
+                   targetTemperature(25.0),
                    currentTemperature(25.0),
                    humidity(0.0),
                    battery(0),
-                   batteryV(0),
-                   lastUpdate(0),
-                   isOnline(false),
-                   targetTemperature(25.0),
                    enabled(false),
+                   isOnline(false),
+                   lastUpdate(0),
+                   gpioPins(),
+                   heatingActive(false),
                    heatingStartTime(0),
-                   totalHeatingTime(0) {}
+                   totalHeatingTime(0),
+                   batteryV(0) {}
 
     // Конструктор с основными параметрами
     DeviceData(const std::string &_name, const std::string &_mac) : name(_name),
-                                                                    macAddress(_mac),
-                                                                    currentTemperature(25.0),
-                                                                    humidity(0.0),
-                                                                    battery(0),
-                                                                    batteryV(0),
-                                                                    lastUpdate(0),
-                                                                    isOnline(true),
-                                                                    targetTemperature(25.0),
-                                                                    enabled(false),
-                                                                    heatingStartTime(0),
-                                                                    totalHeatingTime(0) {}
+                                                                     macAddress(_mac),
+                                                                     targetTemperature(25.0),
+                                                                     currentTemperature(25.0),
+                                                                     humidity(0.0),
+                                                                     battery(0),
+                                                                     enabled(false),
+                                                                     isOnline(true),
+                                                                     lastUpdate(0),
+                                                                     gpioPins(),
+                                                                     heatingActive(false),
+                                                                     heatingStartTime(0),
+                                                                     totalHeatingTime(0),
+                                                                     batteryV(0) {}
 
     // Метод для обновления данных датчика
     void updateSensorData(float temp, float hum, uint8_t bat, uint16_t batV)
