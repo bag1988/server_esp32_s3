@@ -7,6 +7,7 @@
 // Глобальные переменные
 BLEScan *pBLEScan = nullptr;
 bool scanningActive = false;
+volatile bool scanRequested = false;
 BLEServer *pServer = nullptr;
 QueueHandle_t bleDataQueue = nullptr; // Очередь для передачи данных BLE
 //  Класс для обработки результатов сканирования
@@ -142,6 +143,17 @@ void setupXiaomiScanner()
                             }
                         }
                     } }, "bleDataProcessor", 8192, nullptr, 1, nullptr);
+
+    // Отдельная задача сканирования, чтобы не блокировать networkTask/HTTP
+    xTaskCreate([](void *parameter)
+                {
+                    for (;;) {
+                        if (scanRequested) {
+                            scanRequested = false;
+                            startXiaomiScan();
+                        }
+                        vTaskDelay(100 / portTICK_PERIOD_MS);
+                    } }, "bleScanTask", 4096, nullptr, 1, nullptr);
 }
 
 void startScan(uint32_t duration)
@@ -163,6 +175,12 @@ void startXiaomiScan()
     }
     scanningActive = true;
     startScan(XIAOMI_SCAN_DURATION);
+}
+
+// Запрос на сканирование из других задач/обработчиков (неблокирующий)
+void requestXiaomiScan()
+{
+    scanRequested = true;
 }
 
 // Обработка рекламного пакета

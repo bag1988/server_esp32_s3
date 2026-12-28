@@ -251,8 +251,8 @@ AUTHED_ON("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
     AUTHED_ON("/scan", HTTP_GET, [](AsyncWebServerRequest *request)
               {
                 logAndSend("Получен запрос на запуск сканирования устройств");
-                startXiaomiScan();
-            request->send(200, "text/plain", "BLE Scan started"); });
+                requestXiaomiScan();
+            request->send(200, "text/plain", "BLE scan requested"); });
     // Добавляем обработчик для получения статистики обогрева
     AUTHED_ON("/heating_stats", HTTP_GET, [](AsyncWebServerRequest *request)
               {

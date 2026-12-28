@@ -66,7 +66,7 @@ void networkFunc()
     if (millis() - lastScanTime > XIAOMI_SCAN_INTERVAL)
     {
         lastScanTime = millis();
-        startXiaomiScan();
+        requestXiaomiScan();
     }
     vTaskDelay(3000 / portTICK_PERIOD_MS);
 }

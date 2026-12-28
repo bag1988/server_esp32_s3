@@ -33,9 +33,11 @@ struct BLEDeviceData {
 // Глобальные переменные
 extern BLEScan* pBLEScan;
 extern bool scanningActive;
+extern volatile bool scanRequested;
 // Функции
 void setupXiaomiScanner();
 void startXiaomiScan();
+void requestXiaomiScan();
 void processXiaomiAdvertisement(BLEDeviceData& deviceData);
 void printDevicesData();
 #endif // XIAOMI_SCANNER_H
