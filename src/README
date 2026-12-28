@@ -129,6 +129,16 @@ pio run -t upload       # загрузить прошивку
 
 Обычный `pio run` образ `spiffs.bin` не собирает. Если загружать только прошивку, страницы `/` и CSS будут недоступны (SPIFFS останется пустым). ФС остаётся SPIFFS, LittleFS не используется.
 
+### Пароли
+
+Пароли заданы заглушками в `platformio.ini` (`WEB_USER=admin`, `WEB_PASSWORD=change-me`, `OTA_PASSWORD=change-me`). Поменяйте их перед загрузкой. Сборка работает без переменных окружения.
+
+```powershell
+pio run -t buildfs
+pio run -t uploadfs
+pio run -t upload
+```
+
     # Документация по API и архитектуре проекта server_esp32_s3
 
 ## Общее описание

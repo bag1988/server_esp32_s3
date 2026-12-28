@@ -4,7 +4,10 @@
 #include <Arduino.h>
 
 // Настройки OTA
-#define OTA_PASSWORD "admin123"             // Пароль для OTA (рекомендуется изменить)
+#ifndef OTA_PASSWORD
+#error "OTA_PASSWORD is not defined. Set the OTA_PASSWORD environment variable."
+#endif
+static_assert(sizeof(OTA_PASSWORD) > 1, "OTA_PASSWORD must not be empty");
 #define OTA_PORT 8266                       // Порт для OTA (стандартный: 3232)
 
 // Состояния OTA

@@ -72,7 +72,7 @@ class SetServerSettingCallbacks : public BLECharacteristicCallbacks
         else if (pCharacteristic->getUUID().toString() == PASSWORD_CHARACTERISTIC_UUID)
         {
             wifiCredentials.password = value;
-            logAndSend("Password received: " + String(wifiCredentials.password.c_str()));
+            logAndSend("WiFi password updated");
         }
         saveWifiCredentialsToFile(); // Save credentials to file
     }

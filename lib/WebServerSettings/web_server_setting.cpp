@@ -10,12 +10,24 @@
 // Web Server
 AsyncWebServer server(80);
 
+#ifndef WEB_USER
+#error "WEB_USER is not defined. Set the WEB_USER environment variable."
+#endif
+#ifndef WEB_PASSWORD
+#error "WEB_PASSWORD is not defined. Set the WEB_PASSWORD environment variable."
+#endif
+static_assert(sizeof(WEB_USER) > 1, "WEB_USER must not be empty");
+static_assert(sizeof(WEB_PASSWORD) > 1, "WEB_PASSWORD must not be empty");
+
+#define AUTHED_ON(uri, method, handler) \
+    server.on(uri, method, handler).setAuthentication(WEB_USER, WEB_PASSWORD)
+
 // Создаем экземпляр AsyncEventSource
 AsyncEventSource serialEvents("/log_events");
 
 void connectWiFi()
 {
-    logAndSend("Connecting to WiFi: " + String(wifiCredentials.ssid.c_str()) + ", password: " + String(wifiCredentials.password.c_str()));
+    logAndSend("Connecting to WiFi: " + String(wifiCredentials.ssid.c_str()));
     WiFi.begin(wifiCredentials.ssid.c_str(), wifiCredentials.password.c_str());
     lastWiFiAttemptTime = millis();
 
@@ -42,6 +54,7 @@ void connectWiFi()
 void initWebServer()
 {
     // Add event source handler
+    serialEvents.setAuthentication(WEB_USER, WEB_PASSWORD);
     server.addHandler(&serialEvents);
 
     // Event source connection handlers
@@ -51,7 +64,7 @@ void initWebServer()
          client->send("Connected to ESP32 log stream"); });
 
 // GET /clients (get list of all clients)
-    server.on("/clients", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/clients", HTTP_GET, [](AsyncWebServerRequest *request)
               {
         DeviceResponse response;
         DeviceCmd cmd{};
@@ -89,7 +102,7 @@ void initWebServer()
         serializeJson(doc, responseStr);
         request->send(200, "application/json", responseStr.c_str()); });
 
-server.on("/availablegpio", HTTP_GET, [](AsyncWebServerRequest *request)
+AUTHED_ON("/availablegpio", HTTP_GET, [](AsyncWebServerRequest *request)
               {
         DeviceResponse response;
         DeviceCmd cmd{};
@@ -111,7 +124,7 @@ server.on("/availablegpio", HTTP_GET, [](AsyncWebServerRequest *request)
         String responseStr;
         serializeJson(doc, responseStr);
         request->send(200, "application/json", responseStr); });
-    server.on("/availablegpio", HTTP_POST, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/availablegpio", HTTP_POST, [](AsyncWebServerRequest *request)
               {
         if (request->hasParam("availablegpio", true))
         {
@@ -138,7 +151,7 @@ server.on("/availablegpio", HTTP_GET, [](AsyncWebServerRequest *request)
         } else {
             request->send(400, "text/plain", "availablegpio parameter not found");
         } });
-server.on("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
+AUTHED_ON("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
               {
         DeviceResponse response;
         DeviceCmd cmd{};
@@ -165,7 +178,7 @@ server.on("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
         serializeJson(doc, payload);
         request->send(200, "application/json", payload.c_str()); });
 // POST /client/{address} (update info about a client)
-    server.on("/client", HTTP_POST, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/client", HTTP_POST, [](AsyncWebServerRequest *request)
               {
         if (request->hasParam("address", true))
         {
@@ -218,7 +231,7 @@ server.on("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
             return;
         }                
         request->send(404, "text/plain", "Client not found"); });
-server.on("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
+AUTHED_ON("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
               {
         if (request->hasParam("address", true))
         {
@@ -235,13 +248,13 @@ server.on("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
         }                
         request->send(404, "text/plain", "Client not found"); });
     // GET /scan (start BLE scan)
-    server.on("/scan", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/scan", HTTP_GET, [](AsyncWebServerRequest *request)
               {
                 logAndSend("Получен запрос на запуск сканирования устройств");
                 startXiaomiScan();
             request->send(200, "text/plain", "BLE Scan started"); });
     // Добавляем обработчик для получения статистики обогрева
-    server.on("/heating_stats", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/heating_stats", HTTP_GET, [](AsyncWebServerRequest *request)
               {
         DeviceResponse response;
         DeviceCmd cmd{};
@@ -269,7 +282,7 @@ server.on("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
         request->send(200, "application/json", responseStr); });
 
     // Добавляем обработчик для сброса статистики обогрева
-    server.on("/reset_stats", HTTP_POST, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/reset_stats", HTTP_POST, [](AsyncWebServerRequest *request)
               {
         bool resetAll = true;
         String deviceMac = "";
@@ -288,7 +301,7 @@ server.on("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
         logAndSend("Сброшена статистика");
         request->send(200, "text/plain", "Статистика сброшена"); });
 
-server.on("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
+AUTHED_ON("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
               {
         DeviceResponse response;
         DeviceCmd cmd{};
@@ -312,7 +325,7 @@ server.on("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
         serializeJson(doc, responseStr);
         request->send(200, "application/json", responseStr); });
 
-    server.on("/reset_gpio_stats", HTTP_POST, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/reset_gpio_stats", HTTP_POST, [](AsyncWebServerRequest *request)
               {                
         DeviceCmd cmd{};
         cmd.type = DeviceCmdType::CMD_RESET_GPIO_STATS;
@@ -321,14 +334,14 @@ server.on("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
         logAndSend("Сброшена статистика GPIO");
         request->send(200, "text/plain", "Статистика сброшена"); });
 
-    server.on("/reset_work_time", HTTP_DELETE, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/reset_work_time", HTTP_DELETE, [](AsyncWebServerRequest *request)
               {       
         logAndSend("Сброшено время работы, сохраняем результаты");        
         serverWorkTime = 0;
         saveServerSetting();
         request->send(200, "text/plain", "Статистика сброшена"); });
 
-    server.on("/save_hysteresis_temp", HTTP_POST, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/save_hysteresis_temp", HTTP_POST, [](AsyncWebServerRequest *request)
               {       
                 if (request->hasParam("hysteresis_temp", true)) {
                     hysteresisTemp = request->getParam("hysteresis_temp", true)->value().toFloat();
@@ -338,31 +351,31 @@ server.on("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
                 }
      request->send(404, "text/plain", "Param not found"); });
 
-    server.on("/get_hysteresis_temp", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/get_hysteresis_temp", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(200, "application/json", String(hysteresisTemp, 1)); });
     
     // Обработчик для корневого пути и /index
-    server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/index.html", "text/html"); });
 
-    server.on("/index.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/index.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/index.html", "text/html"); });
-    server.on("/managment_device.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/managment_device.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/managment_device.html", "text/html"); });
-    server.on("/app.css", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/app.css", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/app.css", "text/css"); });
-    server.on("/gpio_settings.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/gpio_settings.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/gpio_settings.html", "text/html"); });
     // Добавляем обработчик для страницы статистики обогрева
-    server.on("/heating_stats.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/heating_stats.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/heating_stats.html", "text/html"); });
 
     // Добавляем обработчик для получения логов в реальном времени через SSE
-    server.on("/logs.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/logs.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/logs.html", "text/html"); });
               
     // Добавляем обработчик для страницы настройки устройств
-    server.on("/setup_device.html", HTTP_GET, [](AsyncWebServerRequest *request)
+    AUTHED_ON("/setup_device.html", HTTP_GET, [](AsyncWebServerRequest *request)
               { request->send(SPIFFS, "/setup_device.html", "text/html"); });
 
     server.begin();
