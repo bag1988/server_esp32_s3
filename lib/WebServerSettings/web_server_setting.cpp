@@ -135,16 +135,22 @@ AUTHED_ON("/availablegpio", HTTP_GET, [](AsyncWebServerRequest *request)
             
             if (!error) {
                 JsonArray gpioArray = doc.as<JsonArray>();
+                bool ok = true;
+                DeviceResponse resp{};
                 for (JsonObject gpioObj : gpioArray) {
                     DeviceCmd cmd{};
                     cmd.type = DeviceCmdType::CMD_UPDATE_GPIO_CONFIG;
                     cmd.gpioPin = gpioObj["pin"].as<uint8_t>();
                     cmd.gpioState = gpioObj["state"].as<uint8_t>();
                     cmd.gpioName = gpioObj["name"].as<const char*>();
-                    sendDeviceCmdAsync(cmd);
+                    sendDeviceCmd(cmd, &resp, pdMS_TO_TICKS(1000));
+                    if (!resp.success) ok = false;
                 }
-                
-                request->send(200, "text/plain", "availablegpio updated");
+                if (ok) {
+                    request->send(200, "text/plain", "availablegpio updated");
+                } else {
+                    request->send(500, "text/plain", "Failed to update GPIO config");
+                }
             } else {
                 request->send(400, "text/plain", "Invalid JSON format");
             }
@@ -191,14 +197,25 @@ AUTHED_ON("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
             
             if (request->hasParam("name", true)) {
                 String newName = request->getParam("name", true)->value();
+                if (newName.length() == 0 || newName.length() > 64) {
+                    request->send(400, "text/plain", "Invalid name");
+                    return;
+                }
                 cmd.name = newName.c_str();
                 hasChanges = true;
             }
-            
+
+            bool hasTargetTemperature = false;
             if (request->hasParam("targetTemperature", true)) {
                 String tempStr = request->getParam("targetTemperature", true)->value();
-                cmd.targetTemperature = tempStr.toFloat();
+                float t = tempStr.toFloat();
+                if (t < 0) {
+                    request->send(400, "text/plain", "Invalid targetTemperature");
+                    return;
+                }
+                cmd.targetTemperature = t;
                 hasChanges = true;
+                hasTargetTemperature = true;
             }
             
             if (request->hasParam("enabled", true)) {
@@ -222,9 +239,15 @@ AUTHED_ON("/serverinfo", HTTP_GET, [](AsyncWebServerRequest *request)
             }
             
             if (hasChanges) {
-                sendDeviceCmdAsync(cmd);
-                logAndSend("Получены изменения по HTTP для устройства: " + address);
-                request->send(200, "text/plain", "Client updated");
+                DeviceResponse resp{};
+                sendDeviceCmd(cmd, &resp, pdMS_TO_TICKS(1000));
+                if (resp.success) {
+                    logAndSend("Получены изменения по HTTP для устройства: " + address);
+                    request->send(200, "text/plain", "Client updated");
+                } else {
+                    logAndSend("Не удалось применить изменения для устройства: " + address + " (" + String(resp.errorMessage.c_str()) + ")");
+                    request->send(500, "text/plain", "Failed to update client");
+                }
             } else {
                 request->send(400, "text/plain", "No valid parameters");
             }
@@ -240,10 +263,15 @@ AUTHED_ON("/client", HTTP_DELETE, [](AsyncWebServerRequest *request)
             DeviceCmd cmd{};
             cmd.type = DeviceCmdType::CMD_REMOVE_DEVICE;
             cmd.macAddress = address.c_str();
-            sendDeviceCmdAsync(cmd);
+            DeviceResponse resp{};
+            sendDeviceCmd(cmd, &resp, pdMS_TO_TICKS(1000));
             
             logAndSend("Удаляем устройство " + address);
-            request->send(200, "text/plain", "Client remove");
+            if (resp.success) {
+                request->send(200, "text/plain", "Client remove");
+            } else {
+                request->send(500, "text/plain", "Failed to remove client");
+            }
             return;
         }                
         request->send(404, "text/plain", "Client not found"); });
@@ -334,25 +362,41 @@ AUTHED_ON("/heating_gpio_stats", HTTP_GET, [](AsyncWebServerRequest *request)
         logAndSend("Сброшена статистика GPIO");
         request->send(200, "text/plain", "Статистика сброшена"); });
 
-    AUTHED_ON("/reset_work_time", HTTP_DELETE, [](AsyncWebServerRequest *request)
-              {       
-        logAndSend("Сброшено время работы, сохраняем результаты");        
-        serverWorkTime = 0;
-        saveServerSetting();
-        request->send(200, "text/plain", "Статистика сброшена"); });
+AUTHED_ON("/reset_work_time", HTTP_DELETE, [](AsyncWebServerRequest *request)
+              {
+        logAndSend("Сброшено время работы, сохраняем результаты");
+        if (serverStateMutex && xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+            serverWorkTime = 0;
+            saveServerSetting();
+            xSemaphoreGive(serverStateMutex);
+            request->send(200, "text/plain", "Статистика сброшена");
+        } else {
+            request->send(503, "text/plain", "Server busy");
+        } });
 
-    AUTHED_ON("/save_hysteresis_temp", HTTP_POST, [](AsyncWebServerRequest *request)
-              {       
+AUTHED_ON("/save_hysteresis_temp", HTTP_POST, [](AsyncWebServerRequest *request)
+              {
                 if (request->hasParam("hysteresis_temp", true)) {
-                    hysteresisTemp = request->getParam("hysteresis_temp", true)->value().toFloat();
-                    logAndSend("Cохраняем настройки для гистерезиса");  
-                    saveServerSetting();
-                    request->send(200, "text/plain", "Настройки для гистерезиса сохранены"); 
+                    float value = request->getParam("hysteresis_temp", true)->value().toFloat();
+                    if (serverStateMutex && xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                        hysteresisTemp = value;
+                        saveServerSetting();
+                        xSemaphoreGive(serverStateMutex);
+                        logAndSend("Cохраняем настройки для гистерезиса");
+                        request->send(200, "text/plain", "Настройки для гистерезиса сохранены");
+                    } else {
+                        request->send(503, "text/plain", "Server busy");
+                    }
                 }
      request->send(404, "text/plain", "Param not found"); });
 
     AUTHED_ON("/get_hysteresis_temp", HTTP_GET, [](AsyncWebServerRequest *request)
-              { request->send(200, "application/json", String(hysteresisTemp, 1)); });
+              { float value = hysteresisTemp;
+                if (serverStateMutex && xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    value = hysteresisTemp;
+                    xSemaphoreGive(serverStateMutex);
+                }
+                request->send(200, "application/json", String(value, 1)); });
     
     // Обработчик для корневого пути и /index
     AUTHED_ON("/", HTTP_GET, [](AsyncWebServerRequest *request)

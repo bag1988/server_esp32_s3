@@ -2,6 +2,8 @@
 #define VARIABLES_INFO_H
 
 #include <Arduino.h>
+
+extern SemaphoreHandle_t serverStateMutex;
 #include <vector>
 #include <string>
 #include <AsyncEventSource.h>

@@ -1,6 +1,7 @@
 #include "device_manager.h"
 #include "spiffs_setting.h"
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <esp_task_wdt.h>
 
 QueueHandle_t deviceCmdQueue = nullptr;
@@ -8,6 +9,17 @@ TaskHandle_t deviceManagerTaskHandle = nullptr;
 
 std::vector<DeviceData> g_devices;
 std::vector<GpioPin> g_availableGpio;
+
+// Допустимые выходные пины ESP32-S3 (исключены загрузка/USB/входные)
+static const uint8_t GPIO_ALLOWLIST[] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    42, 47, 48
+};
+
+static bool isGpioAllowed(uint8_t pin)
+{
+    return std::find(std::begin(GPIO_ALLOWLIST), std::end(GPIO_ALLOWLIST), pin) != std::end(GPIO_ALLOWLIST);
+}
 
 extern unsigned long serverWorkTime;
 extern float board_temperature;
@@ -24,7 +36,13 @@ static void controlGPIOInternal() {
 
     for (auto& device : g_devices) {
         if (device.isDataValid()) {
-            if (!device.heatingActive && device.enabled && (device.currentTemperature + hysteresisTemp) < device.targetTemperature) {
+                float hysteresis = hysteresisTemp;
+                if (serverStateMutex && xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+                    hysteresis = hysteresisTemp;
+                    xSemaphoreGive(serverStateMutex);
+                }
+                if (!device.heatingActive && device.enabled && 
+(device.currentTemperature + hysteresis) < device.targetTemperature) {
                 logAndSend("Включаем обогрев для: " + String(device.name.c_str()));
                 device.heatingActive = true;
             } else if (device.heatingActive && device.currentTemperature >= device.targetTemperature) {
@@ -78,6 +96,7 @@ static void handleCmd(const DeviceCmd& cmd, DeviceResponse* response) {
                 DeviceData newDevice(deviceName, cmd.macAddress);
                 newDevice.updateSensorData(cmd.temperature, cmd.humidity, cmd.battery, cmd.batteryV);
                 g_devices.push_back(newDevice);
+                saveClientsToFile(g_devices);
                 logAndSend("Найдено новое устройство: " + String(deviceName.c_str()));
             }
             break;
@@ -89,7 +108,16 @@ static void handleCmd(const DeviceCmd& cmd, DeviceResponse* response) {
                 if (!cmd.name.empty()) it->name = cmd.name;
                 if (cmd.targetTemperature > 0) it->targetTemperature = cmd.targetTemperature;
                 it->enabled = cmd.enabled;
-                if (!cmd.gpioPins.empty()) it->gpioPins = cmd.gpioPins;
+                if (!cmd.gpioPins.empty()) {
+                    for (uint8_t p : cmd.gpioPins) {
+                        if (!isGpioAllowed(p)) {
+                            resp.success = false;
+                            resp.errorMessage = "GPIO pin not allowed: " + std::to_string(p);
+                            break;
+                        }
+                    }
+                    if (resp.success) it->gpioPins = cmd.gpioPins;
+                }
             } else {
                 resp.success = false;
                 resp.errorMessage = "Device not found";
@@ -159,6 +187,16 @@ static void handleCmd(const DeviceCmd& cmd, DeviceResponse* response) {
             break;
         }
         case DeviceCmdType::CMD_UPDATE_GPIO_CONFIG: {
+            if (!isGpioAllowed(cmd.gpioPin)) {
+                resp.success = false;
+                resp.errorMessage = "GPIO pin not allowed: " + std::to_string(cmd.gpioPin);
+                break;
+            }
+            if (cmd.gpioState > 2) {
+                resp.success = false;
+                resp.errorMessage = "Invalid GPIO state";
+                break;
+            }
             auto it = std::find_if(g_availableGpio.begin(), g_availableGpio.end(),
                 [&cmd](const GpioPin& g) { return g.pin == cmd.gpioPin; });
             if (it != g_availableGpio.end()) {
@@ -172,7 +210,9 @@ static void handleCmd(const DeviceCmd& cmd, DeviceResponse* response) {
             break;
         }
         case DeviceCmdType::CMD_GET_SERVER_INFO: {
+            if (serverStateMutex) xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50));
             resp.serverWorkTime = serverWorkTime;
+            if (serverStateMutex) xSemaphoreGive(serverStateMutex);
             resp.boardTemperature = board_temperature;
             break;
         }
@@ -204,8 +244,10 @@ static void deviceManagerTask(void* parameter) {
             logAndSend("Сохранение статистики согласно таймаута");
             saveClientsToFile(g_devices);
             saveGpioToFile(g_availableGpio);
+            if (serverStateMutex) xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50));
             serverWorkTime += currentTime - lastStatsSaveTime;
             lastStatsSaveTime = currentTime;
+            if (serverStateMutex) xSemaphoreGive(serverStateMutex);
             saveServerSetting();
         }
 

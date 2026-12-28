@@ -9,14 +9,11 @@
 #include "xiaomi_scanner.h"
 #include "ota_setting.h"
 #include "device_manager.h"
-#include <atomic>
-#include "esp_system.h"
-#include "driver/temp_sensor.h"
+#include <driver/temp_sensor.h>
 #include <Adafruit_NeoPixel.h>
 #include <ESPmDNS.h>
 #include <esp_task_wdt.h>
 
-#define KEYPAD_PIN 2
 #define NUM_LEDS 1
 
 Adafruit_NeoPixel pixels(NUM_LEDS, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800);
@@ -24,20 +21,10 @@ Adafruit_NeoPixel pixels(NUM_LEDS, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800);
 WifiCredentials wifiCredentials;
 unsigned long serverWorkTime = 0;
 float hysteresisTemp = 1.5;
+SemaphoreHandle_t serverStateMutex = nullptr;
 bool wifiConnected = false;
 unsigned long lastWiFiAttemptTime = 0;
 float board_temperature = 0.0;
-
-// Функция для создания эффекта радуги
-void rainbow(int wait)
-{
-    for (long firstPixelHue = 0; firstPixelHue < 65536; firstPixelHue += 256)
-    {
-        pixels.setPixelColor(0, pixels.gamma32(pixels.ColorHSV(firstPixelHue)));
-        pixels.show();
-        vTaskDelay(wait / portTICK_PERIOD_MS);
-    }
-}
 
 // Forward declarations
 void networkTaskFunction(void* parameter);
@@ -112,11 +99,6 @@ void lcdTaskFunction(void* parameter)
     }
 }
 
-void ReadDataInSPIFFS()
-{
-    // Загрузка данных устройств
-}
-
 // Настройка
 void setup()
 {
@@ -150,6 +132,8 @@ void setup()
     loadServerWorkTime();
 
     initDeviceManager();
+
+    serverStateMutex = xSemaphoreCreateMutex();
 
     initLCD();
 

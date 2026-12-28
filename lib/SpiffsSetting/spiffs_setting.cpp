@@ -47,36 +47,63 @@ void loadClientsFromFile(std::vector<DeviceData>& devices)
 
           if (!error)
           {
-            JsonArray devicesArray = doc.as<JsonArray>();
-
-            for (JsonObject deviceObj : devicesArray)
+            if (!doc.is<JsonArray>())
             {
-              DeviceData device;
+              logAndSend("Devices blob is not a JSON array");
+            }
+            else
+            {
+              JsonArray devicesArray = doc.as<JsonArray>();
 
-              device.name = deviceObj["name"].as<const char *>();
-              device.macAddress = deviceObj["mac"].as<const char *>();
-              device.targetTemperature = deviceObj["target_temp"].as<float>();
-              device.enabled = deviceObj["enabled"].as<bool>();
-
-              if (!deviceObj["gpio_pins"].isNull())
+              for (JsonObject deviceObj : devicesArray)
               {
-                JsonArray pinsArray = deviceObj["gpio_pins"].as<JsonArray>();
-                for (uint8_t pin : pinsArray)
+                if (deviceObj.isNull())
                 {
-                  device.gpioPins.push_back(pin);
+                  continue;
                 }
+
+                DeviceData device;
+
+                device.name = deviceObj["name"].is<const char *>() ? deviceObj["name"].as<const char *>() : "";
+                device.macAddress = deviceObj["mac"].is<const char *>() ? deviceObj["mac"].as<const char *>() : "";
+
+                if (device.name.empty() || device.macAddress.empty())
+                {
+                  logAndSend("Skipping device with missing name/mac");
+                  continue;
+                }
+
+                if (deviceObj["target_temp"].is<float>() || deviceObj["target_temp"].is<double>())
+                {
+                  device.targetTemperature = deviceObj["target_temp"].as<float>();
+                }
+                else
+                {
+                  device.targetTemperature = 0.0f;
+                }
+
+                device.enabled = deviceObj["enabled"].is<bool>() ? deviceObj["enabled"].as<bool>() : false;
+
+                if (!deviceObj["gpio_pins"].isNull() && deviceObj["gpio_pins"].is<JsonArray>())
+                {
+                  JsonArray pinsArray = deviceObj["gpio_pins"].as<JsonArray>();
+                  for (uint8_t pin : pinsArray)
+                  {
+                    device.gpioPins.push_back(pin);
+                  }
+                }
+
+                device.heatingStartTime = 0;
+                device.totalHeatingTime = deviceObj["total_heating"].is<long>() ? deviceObj["total_heating"].as<long>() : 0;
+                device.isOnline = false;
+                device.currentTemperature = device.targetTemperature;
+                device.heatingActive = false;
+                device.humidity = deviceObj["humidity"].is<float>() ? deviceObj["humidity"].as<float>() : 0.0f;
+                device.battery = deviceObj["battery"].is<uint8_t>() ? deviceObj["battery"].as<uint8_t>() : 0;
+                device.batteryV = deviceObj["batteryV"].is<uint16_t>() ? deviceObj["batteryV"].as<uint16_t>() : 0;
+
+                devices.push_back(device);
               }
-
-              device.heatingStartTime = 0;
-              device.totalHeatingTime = deviceObj["total_heating"].as<long>();
-              device.isOnline = false;
-              device.currentTemperature = device.targetTemperature;
-              device.heatingActive = false;
-              device.humidity = deviceObj["humidity"].as<float>();
-              device.battery = deviceObj["battery"].as<uint8_t>();
-              device.batteryV = deviceObj["batteryV"].as<uint16_t>();
-
-              devices.push_back(device);
             }
           }
           else
@@ -290,19 +317,31 @@ void loadGpioFromFile(std::vector<GpioPin>& gpioPins)
 
           if (!error)
           {
-            gpioPins.clear();
-
-            JsonArray gpioArray = doc.as<JsonArray>();
-
-            for (JsonObject gpioObj : gpioArray)
+            if (!doc.is<JsonArray>())
             {
-              GpioPin gpio;
-              gpio.pin = gpioObj["pin"].as<uint8_t>();
-              gpio.state = gpioObj["state"].as<uint8_t>();
-              gpio.name = gpioObj["name"].as<const char *>();
-              gpio.totalHeatingTime = gpioObj["total_heating"].as<long>();
+              logAndSend("GPIO blob is not a JSON array");
+            }
+            else
+            {
+              gpioPins.clear();
 
-              gpioPins.push_back(gpio);
+              JsonArray gpioArray = doc.as<JsonArray>();
+
+              for (JsonObject gpioObj : gpioArray)
+              {
+                if (gpioObj.isNull())
+                {
+                  continue;
+                }
+
+                GpioPin gpio;
+                gpio.pin = gpioObj["pin"].is<uint8_t>() ? gpioObj["pin"].as<uint8_t>() : 0;
+                gpio.state = gpioObj["state"].is<uint8_t>() ? gpioObj["state"].as<uint8_t>() : 0;
+                gpio.name = gpioObj["name"].is<const char *>() ? gpioObj["name"].as<const char *>() : "";
+                gpio.totalHeatingTime = gpioObj["total_heating"].is<long>() ? gpioObj["total_heating"].as<long>() : 0;
+
+                gpioPins.push_back(gpio);
+              }
             }
           }
           else
