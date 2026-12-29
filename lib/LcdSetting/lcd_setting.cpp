@@ -140,7 +140,7 @@ void initLCD()
   xTaskCreate(
       handleButtonsTaskFunction,   // Функция
       "handleButtonsTaskFunction", // Имя
-      2048,                        // Стек: 2048 слов = 8192 байт
+      4096,                        // Стек: 4096 слов = 16384 байт
       NULL,                        // Параметры
       1,                           // Приоритет
       NULL                         // Хэндл (не нужен)

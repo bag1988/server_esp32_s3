@@ -12,7 +12,6 @@
 #include <driver/temp_sensor.h>
 #include <Adafruit_NeoPixel.h>
 #include <ESPmDNS.h>
-#include <esp_task_wdt.h>
 
 #define NUM_LEDS 1
 
@@ -84,18 +83,14 @@ void createTasksStandart()
 
 void networkTaskFunction(void* parameter)
 {
-    esp_task_wdt_add(nullptr);
     for (;;) {
-        esp_task_wdt_reset();
         networkFunc();
     }
 }
 
 void lcdTaskFunction(void* parameter)
 {
-    esp_task_wdt_add(nullptr);
     for (;;) {
-        esp_task_wdt_reset();
         handleButtons();
         updateMainScreenLCD();
         vTaskDelay(500 / portTICK_PERIOD_MS);
@@ -107,13 +102,8 @@ void setup()
 {
     Serial.begin(115200);
 
-    if (esp_task_wdt_init(30, true) != ESP_OK) {
-        logAndSend("Не удалось инициализировать Task WDT");
-    }
-    esp_task_wdt_add(nullptr);
-
-    initializationStatus = "System start";
-    logAndSend("Запуск системы...");
+    initializationStatus = "System start v5";
+    logAndSend("Запуск системы версия - 5...");
     pixels.begin();
     pixels.setBrightness(50);
     pixels.show();
@@ -162,6 +152,7 @@ void setup()
     if (wifiConnected)
     {
         initializationStatus = "OTA + MDNS";
+        logAndSend("Free heap before OTA: " + String(ESP.getFreeHeap()));
         initOTA();
         MDNS.addService("http", "tcp", 80);
         logAndSend("MDNS http service registered");
@@ -182,7 +173,6 @@ void setup()
 
 void loop()
 {
-    esp_task_wdt_reset();
     
     if (wifiConnected)
     {

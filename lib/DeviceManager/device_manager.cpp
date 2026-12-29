@@ -2,7 +2,7 @@
 #include "spiffs_setting.h"
 #include <ArduinoJson.h>
 #include <algorithm>
-#include <esp_task_wdt.h>
+#include <new>
 
 QueueHandle_t deviceCmdQueue = nullptr;
 TaskHandle_t deviceManagerTaskHandle = nullptr;
@@ -230,19 +230,21 @@ static void handleCmd(const DeviceCmd& cmd, DeviceResponse* response) {
 }
 
 static void deviceManagerTask(void* parameter) {
-    esp_task_wdt_add(nullptr);
-
-    DeviceCmd cmd;
     for (;;) {
-        esp_task_wdt_reset();
-
-        if (xQueueReceive(deviceCmdQueue, &cmd, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        DeviceCmd* cmd = nullptr;
+        if (xQueueReceive(deviceCmdQueue, &cmd, pdMS_TO_TICKS(1000)) == pdTRUE && cmd != nullptr) {
             DeviceResponse response{};
-            handleCmd(cmd, &response);
+            handleCmd(*cmd, &response);
 
-            if (cmd.responseQueue != nullptr) {
-                xQueueSend(cmd.responseQueue, &response, pdMS_TO_TICKS(100));
+            if (cmd->responseQueue != nullptr) {
+                DeviceResponse* out = new (std::nothrow) DeviceResponse(response);
+                if (out != nullptr) {
+                    if (xQueueSend(cmd->responseQueue, &out, pdMS_TO_TICKS(100)) != pdTRUE) {
+                        delete out;
+                    }
+                }
             }
+            delete cmd;
         }
 
         unsigned long currentTime = millis();
@@ -274,7 +276,7 @@ static void deviceManagerTask(void* parameter) {
 }
 
 void initDeviceManager() {
-    deviceCmdQueue = xQueueCreate(20, sizeof(DeviceCmd));
+    deviceCmdQueue = xQueueCreate(20, sizeof(DeviceCmd*));
     if (deviceCmdQueue == nullptr) {
         logAndSend("Ошибка: не удалось создать очередь команд устройств");
         return;
@@ -301,7 +303,7 @@ void initDeviceManager() {
     xTaskCreate(
         deviceManagerTask,
         "deviceManager",
-        8192,
+        12288,
         nullptr,
         1,
         &deviceManagerTaskHandle
@@ -321,13 +323,22 @@ void sendDeviceCmd(const DeviceCmd& cmd, DeviceResponse* response, TickType_t ti
 
     QueueHandle_t respQueue = nullptr;
     if (response) {
-        respQueue = xQueueCreate(1, sizeof(DeviceResponse));
+        respQueue = xQueueCreate(1, sizeof(DeviceResponse*));
     }
 
-    DeviceCmd cmdCopy = cmd;
-    cmdCopy.responseQueue = respQueue;
+    DeviceCmd* cmdCopy = new (std::nothrow) DeviceCmd(cmd);
+    if (cmdCopy == nullptr) {
+        if (respQueue) vQueueDelete(respQueue);
+        if (response) {
+            response->success = false;
+            response->errorMessage = "Out of memory";
+        }
+        return;
+    }
+    cmdCopy->responseQueue = respQueue;
 
     if (xQueueSend(deviceCmdQueue, &cmdCopy, timeout) != pdTRUE) {
+        delete cmdCopy;
         if (respQueue) vQueueDelete(respQueue);
         if (response) {
             response->success = false;
@@ -337,16 +348,27 @@ void sendDeviceCmd(const DeviceCmd& cmd, DeviceResponse* response, TickType_t ti
     }
 
     if (respQueue) {
-        if (xQueueReceive(respQueue, response, timeout) != pdTRUE) {
+        DeviceResponse* received = nullptr;
+        if (xQueueReceive(respQueue, &received, timeout) == pdTRUE && received != nullptr) {
+            *response = *received;
+            delete received;
+            vQueueDelete(respQueue);
+        } else if (response) {
             response->success = false;
             response->errorMessage = "Response timeout";
+            // Очередь и ответ не удаляем: задача может ещё отправить ответ в них.
         }
-        vQueueDelete(respQueue);
     }
 }
 
 void sendDeviceCmdAsync(const DeviceCmd& cmd) {
-    if (deviceCmdQueue != nullptr) {
-        xQueueSend(deviceCmdQueue, &cmd, 0);
+    if (deviceCmdQueue == nullptr) return;
+
+    DeviceCmd* cmdCopy = new (std::nothrow) DeviceCmd(cmd);
+    if (cmdCopy == nullptr) return;
+    cmdCopy->responseQueue = nullptr;
+
+    if (xQueueSend(deviceCmdQueue, &cmdCopy, 0) != pdTRUE) {
+        delete cmdCopy;
     }
 }

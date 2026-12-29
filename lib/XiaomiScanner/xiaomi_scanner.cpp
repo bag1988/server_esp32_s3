@@ -23,10 +23,14 @@ class XiaomiAdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     {
         // Создаем структуру данных для передачи в очередь
         BLEDeviceData *deviceData = new BLEDeviceData();
-        deviceData->address = advertisedDevice.getAddress().toString().c_str();
-        logAndSend("Обнаружено устройство: " + String(deviceData->address.c_str()));
 
-        deviceData->name = advertisedDevice.getName().c_str();
+        // Копируем строки явно, чтобы избежать висячих указателей от временных объектов
+        std::string addrStr = advertisedDevice.getAddress().toString();
+        std::string nameStr = advertisedDevice.getName();
+        deviceData->address = addrStr;
+        deviceData->name = nameStr;
+
+        logAndSend("Обнаружено устройство: " + String(deviceData->address.c_str()));
 
         if (advertisedDevice.haveServiceData() && advertisedDevice.getServiceDataCount() <= 5)
         {
@@ -174,7 +178,7 @@ void setupXiaomiScanner()
                                 delete deviceData;
                             }
                         }
-                    } }, "bleDataProcessor", 8192, nullptr, 1, nullptr);
+                    } }, "bleDataProcessor", 4096, nullptr, 1, nullptr);
 
     // Отдельная задача сканирования, чтобы не блокировать networkTask/HTTP
     xTaskCreate([](void *parameter)
@@ -185,7 +189,7 @@ void setupXiaomiScanner()
                             startXiaomiScan();
                         }
                         vTaskDelay(100 / portTICK_PERIOD_MS);
-                    } }, "bleScanTask", 4096, nullptr, 1, nullptr);
+                    } }, "bleScanTask", 2048, nullptr, 1, nullptr);
 }
 
 void startScan(uint32_t duration)

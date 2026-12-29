@@ -113,8 +113,8 @@ bool initOTA()
         logAndSend(otaErrorMessage.c_str());
         
         // Выход из режима OTA через 10 секунд после ошибки
-        vTaskDelay(10000 / portTICK_PERIOD_MS);
-        otaActive = false; 
+        // vTaskDelay убран: не блокируем колбэк OTA
+        otaActive = false;
         disabledButtonForOta(false); });
     // выключаем инициализацию mDNS
 
