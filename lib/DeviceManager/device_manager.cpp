@@ -26,6 +26,7 @@ extern float board_temperature;
 extern float hysteresisTemp;
 
 static unsigned long lastStatsSaveTime = 0;
+static unsigned long lastServerWorkUpdate = 0;
 static unsigned long lastGpioControlTime = 0;
 
 static void controlGPIOInternal() {
@@ -41,12 +42,17 @@ static void controlGPIOInternal() {
                     hysteresis = hysteresisTemp;
                     xSemaphoreGive(serverStateMutex);
                 }
-                if (!device.heatingActive && device.enabled && 
+            bool wasHeatingActive = device.heatingActive;
+
+            if (!device.heatingActive && device.enabled && 
 (device.currentTemperature + hysteresis) < device.targetTemperature) {
                 logAndSend("Включаем обогрев для: " + String(device.name.c_str()));
                 device.heatingActive = true;
             } else if (device.heatingActive && device.currentTemperature >= device.targetTemperature) {
                 logAndSend("Выключаем обогрев для: " + String(device.name.c_str()));
+                if (wasHeatingActive) {
+                    device.totalHeatingTime += elapsedTime;
+                }
                 device.heatingActive = false;
             } else if (!device.enabled && device.heatingActive) {
                 logAndSend("Устройство выключено. Выключаем обогрев для: " + String(device.name.c_str()));
@@ -60,8 +66,8 @@ static void controlGPIOInternal() {
             }
         } else if (device.isOnline) {
             logAndSend("Устройство: " + String(device.name.c_str()) + " перешло в оффлайн");
-            device.isOnline = false;
             device.totalHeatingTime += elapsedTime;
+            device.isOnline = false;
             device.heatingActive = false;
         }
     }
@@ -240,15 +246,23 @@ static void deviceManagerTask(void* parameter) {
         }
 
         unsigned long currentTime = millis();
-        if ((currentTime - lastStatsSaveTime > 300000) || (currentTime < lastStatsSaveTime)) {
+
+        if (lastServerWorkUpdate == 0) {
+            lastServerWorkUpdate = currentTime;
+            lastStatsSaveTime = currentTime;
+        }
+
+        if (serverStateMutex) xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50));
+        serverWorkTime += currentTime - lastServerWorkUpdate;
+        lastServerWorkUpdate = currentTime;
+        if (serverStateMutex) xSemaphoreGive(serverStateMutex);
+
+        if (currentTime - lastStatsSaveTime > 300000) {
             logAndSend("Сохранение статистики согласно таймаута");
             saveClientsToFile(g_devices);
             saveGpioToFile(g_availableGpio);
-            if (serverStateMutex) xSemaphoreTake(serverStateMutex, pdMS_TO_TICKS(50));
-            serverWorkTime += currentTime - lastStatsSaveTime;
-            lastStatsSaveTime = currentTime;
-            if (serverStateMutex) xSemaphoreGive(serverStateMutex);
             saveServerSetting();
+            lastStatsSaveTime = currentTime;
         }
 
         if (millis() - lastGpioControlTime > CONTROL_DELAY) {
