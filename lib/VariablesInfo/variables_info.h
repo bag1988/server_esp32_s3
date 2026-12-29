@@ -126,4 +126,7 @@ extern float board_temperature;
 extern unsigned long serverWorkTime;
 extern float hysteresisTemp;
 extern AsyncEventSource serialEvents; 
+extern String wifiConnectingSsid;
+extern int wifiConnectAttempt;
+extern String initializationStatus;
 #endif // VARIABLES_INFO_H

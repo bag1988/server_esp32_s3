@@ -25,6 +25,9 @@ SemaphoreHandle_t serverStateMutex = nullptr;
 bool wifiConnected = false;
 unsigned long lastWiFiAttemptTime = 0;
 float board_temperature = 0.0;
+String wifiConnectingSsid = "";
+int wifiConnectAttempt = 0;
+String initializationStatus = "Starting...";
 
 // Forward declarations
 void networkTaskFunction(void* parameter);
@@ -109,11 +112,13 @@ void setup()
     }
     esp_task_wdt_add(nullptr);
 
+    initializationStatus = "System start";
     logAndSend("Запуск системы...");
     pixels.begin();
     pixels.setBrightness(50);
     pixels.show();
 
+    initializationStatus = "PSRAM check";
     if (psramFound())
     {
         logAndSend("PSRAM найдена и инициализирована");
@@ -123,41 +128,53 @@ void setup()
         logAndSend("PSRAM не найдена! Некоторые функции могут работать некорректно");
     }
 
+    initializationStatus = "SPIFFS init";
     if (!SPIFFS.begin(true))
     {
         logAndSend("Ошибка инициализации SPIFFS");
         return;
     }
+
+    initializationStatus = "Load credentials";
     loadWifiCredentialsFromFile();
     loadServerWorkTime();
 
+    initializationStatus = "Device manager";
     initDeviceManager();
 
     serverStateMutex = xSemaphoreCreateMutex();
 
+    initializationStatus = "LCD init";
     initLCD();
 
+    initializationStatus = "WiFi connect";
     connectWiFi();
 
+    initializationStatus = "Xiaomi scanner";
     setupXiaomiScanner();
 
+    initializationStatus = "Web server";
     initWebServer();
 
+    initializationStatus = "Create tasks";
     createTasksStandart();
 
     if (wifiConnected)
     {
+        initializationStatus = "OTA + MDNS";
         initOTA();
         MDNS.addService("http", "tcp", 80);
         logAndSend("MDNS http service registered");
     }
 
+    initializationStatus = "Temperature sensor";
     temp_sensor_config_t temp_sensor = TSENS_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(temp_sensor_set_config(temp_sensor));
     ESP_ERROR_CHECK(temp_sensor_start());
 
     updateMainScreenLCD();
 
+    initializationStatus = "Ready";
     logAndSend("Датчик температуры инициализирован");
     logAndSend("Настройка завершена");
     logAndSend("Система готова к работе");

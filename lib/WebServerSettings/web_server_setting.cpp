@@ -27,6 +27,8 @@ AsyncEventSource serialEvents("/log_events");
 
 void connectWiFi()
 {
+    wifiConnectingSsid = String(wifiCredentials.ssid.c_str());
+    wifiConnectAttempt = 0;
     logAndSend("Connecting to WiFi: " + String(wifiCredentials.ssid.c_str()));
     WiFi.begin(wifiCredentials.ssid.c_str(), wifiCredentials.password.c_str());
     lastWiFiAttemptTime = millis();
@@ -36,12 +38,16 @@ void connectWiFi()
     {
         vTaskDelay(1000 / portTICK_PERIOD_MS);
         attempts++;
+        wifiConnectAttempt = attempts;
+        logAndSend("WiFi attempt " + String(attempts) + "/10 for " + String(wifiCredentials.ssid.c_str()));
     }
 
     if (WiFi.status() == WL_CONNECTED)
     {
         logAndSend("WiFi connected. Ip: " + String(WiFi.localIP().toString().c_str()));
         wifiConnected = true;
+        wifiConnectingSsid = "";
+        wifiConnectAttempt = 0;
     }
     else
     {

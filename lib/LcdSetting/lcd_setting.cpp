@@ -159,6 +159,15 @@ void showDeviceList()
   {
     displayText(WiFi.localIP().toString());
   }
+  else if (!wifiConnectingSsid.isEmpty())
+  {
+    displayText("WiFi: " + wifiConnectingSsid);
+    displayText("Attempt " + String(wifiConnectAttempt) + "/10", 0, 1);
+  }
+  else if (!initializationStatus.isEmpty())
+  {
+    displayText("Init: " + initializationStatus);
+  }
   else
   {
     displayText("WiFi: Disabled");
